@@ -40,5 +40,21 @@ Access at `http://localhost:8080`
 For persistent storage you need to bind `/app/data` to your file system
 
 
+## 部署（本项目实例）
+
+- **前端**：推送到 `main` 后 Vercel 自动部署；`/api` 由 Vercel 转发到 `https://api.ssd-ai.com`。
+- **后端（线上）**：Oracle **ARM** 机器 `instance-20261031-1404`（aarch64，Tailscale `100.83.20.37`），
+  systemd 服务 `ssd-ai-ui-backend`，代码在 `/opt/ssd-ai/ai-ui`。SearXNG 也在这台（`127.0.0.1:8888`，nginx 缓存 `127.0.0.1:8891`）。
+- 旧的 AMD 机器 `instance-20260523-1707` 已停用，**不要在那里部署**。
+
+在线上机器上用普通用户（不要加 `sudo`）运行：
+
+```bash
+/opt/ssd-ai/ai-ui/scripts/deploy-backend.sh
+```
+
+脚本会先检查主机名和架构，不是线上机器就停止；然后拉代码、备份旧程序、编译、测试、重启，
+最后发一个请求到 `api.ssd-ai.com` 确认线上流量确实进的是这台。
+
 ## License
 MIT
