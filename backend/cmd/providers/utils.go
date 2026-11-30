@@ -163,6 +163,9 @@ func ReasoningEffort(level string) openai.ReasoningEffort {
 	switch level {
 	case "disabled":
 		return ""
+	case "none":
+		// 设置页里的「无」：之前落到 default 变成了 medium
+		return openai.ReasoningEffort("none")
 	case "minimal":
 		return openai.ReasoningEffortMinimal
 	case "low":

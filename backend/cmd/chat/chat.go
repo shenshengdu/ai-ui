@@ -184,7 +184,7 @@ func chatStream(w http.ResponseWriter, r *http.Request) {
 	providerParams := providers.RequestParams{
 		Messages:        ctx,
 		Model:           req.Model,
-		ReasoningEffort: providers.ReasoningEffort(reasoningSetting),
+		ReasoningEffort: providers.ReasoningEffort(effectiveReasoning(reasoningSetting, req.Model)),
 		User:            user,
 		MessageID:       responseMessage.ID,
 		Context:         genCtx,
@@ -358,7 +358,7 @@ func retryStream(w http.ResponseWriter, r *http.Request) {
 	providerParams := providers.RequestParams{
 		Messages:        ctx,
 		Model:           req.Model,
-		ReasoningEffort: providers.ReasoningEffort(reasoningSetting),
+		ReasoningEffort: providers.ReasoningEffort(effectiveReasoning(reasoningSetting, req.Model)),
 		User:            user,
 		MessageID:       responseMessage.ID,
 		Context:         genCtx,
