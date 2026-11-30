@@ -5,23 +5,27 @@ import (
 	"strings"
 )
 
-// 按模型给推理强度一个默认值：只在用户没选（设置为空或「关闭 disabled」）时生效，
-// 用户在设置里明确选了 none/low/medium/high 就按用户的来。
+// 按模型调整推理强度。
 //
-// free-auto 默认 low：自动挑免费模型，不限思考时会想很久。
-// 可用环境变量 FREE_AUTO_REASONING 覆盖（例如 none、medium；填 disabled 表示不设默认）。
+// free-auto 只允许 none 或 low，默认 none：
+//   - 关闭 / 未设置 / none → none（可用环境变量 FREE_AUTO_REASONING=low 把默认改成 low）
+//   - minimal / low / medium / high … → low（封顶）
+//
+// 其他模型按用户设置原样使用。
 func effectiveReasoning(setting, model string) string {
-	s := strings.TrimSpace(setting)
-	if s != "" && s != "disabled" {
+	s := strings.ToLower(strings.TrimSpace(setting))
+	if !isFreeAutoModel(model) {
 		return s
 	}
-	if isFreeAutoModel(model) {
-		if v := strings.TrimSpace(os.Getenv("FREE_AUTO_REASONING")); v != "" {
-			return v
+	switch s {
+	case "", "disabled", "none":
+		if v := strings.ToLower(strings.TrimSpace(os.Getenv("FREE_AUTO_REASONING"))); v == "low" && s != "none" {
+			return "low"
 		}
+		return "none"
+	default:
 		return "low"
 	}
-	return s
 }
 
 // model 形如 "provider/free-auto"
