@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +28,13 @@ const (
 	ttlFallback   = 30 * time.Minute
 	paidSkip      = 12 * time.Hour
 	maxResults    = 8
+
+	// 一次 web_search 的总时限（含付费接口回退和 SearXNG 两个地址）。
+	// 之前最坏要 ~140 秒，会超过 Vercel 转发的 120 秒空闲上限。
+	webSearchBudget = 35 * time.Second
+	braveTimeout    = 10 * time.Second
+	serpTimeout     = 15 * time.Second
+	searxTimeout    = 12 * time.Second
 )
 
 type searchItem struct {
@@ -55,7 +64,7 @@ type wsPaid struct {
 	envLimit    string
 	defLimit    int
 	usageFile   string
-	fetch       func(q, key string) ([]searchItem, int, string, error)
+	fetch       func(ctx context.Context, q, key string) ([]searchItem, int, string, error)
 	isExhausted func(status int, body string) bool
 	exhausted   time.Time
 }
@@ -156,8 +165,8 @@ func wsUsageAdd(file string) int {
 }
 
 // 发请求；出错时去掉 URL（SerpApi 的 key 在 URL 里），避免泄露到工具输出
-func wsDoRequest(req *http.Request, timeout time.Duration) ([]byte, int, error) {
-	resp, err := (&http.Client{Timeout: timeout}).Do(req)
+func wsDoRequest(ctx context.Context, req *http.Request, timeout time.Duration) ([]byte, int, error) {
+	resp, err := (&http.Client{Timeout: timeout}).Do(req.WithContext(ctx))
 	if err != nil {
 		if ue, ok := err.(*url.Error); ok {
 			err = ue.Err
@@ -169,7 +178,7 @@ func wsDoRequest(req *http.Request, timeout time.Duration) ([]byte, int, error) 
 	return body, resp.StatusCode, nil
 }
 
-func braveFetch(q, key string) ([]searchItem, int, string, error) {
+func braveFetch(ctx context.Context, q, key string) ([]searchItem, int, string, error) {
 	u := "https://api.search.brave.com/res/v1/web/search?" + url.Values{"q": {q}, "count": {"10"}}.Encode()
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
@@ -177,7 +186,7 @@ func braveFetch(q, key string) ([]searchItem, int, string, error) {
 	}
 	req.Header.Set("X-Subscription-Token", key)
 	req.Header.Set("Accept", "application/json")
-	body, status, err := wsDoRequest(req, 20*time.Second)
+	body, status, err := wsDoRequest(ctx, req, braveTimeout)
 	if err != nil || status != http.StatusOK {
 		return nil, status, strings.ToLower(string(body)), err
 	}
@@ -210,7 +219,7 @@ func braveIsExhausted(status int, body string) bool {
 		strings.Contains(body, "credit") || strings.Contains(body, "payment")
 }
 
-func serpFetch(q, key string) ([]searchItem, int, string, error) {
+func serpFetch(ctx context.Context, q, key string) ([]searchItem, int, string, error) {
 	u := "https://serpapi.com/search.json?" + url.Values{
 		"engine": {"google"}, "q": {q}, "api_key": {key}, "num": {"10"}, "hl": {"en"}, "gl": {"us"},
 	}.Encode()
@@ -218,7 +227,7 @@ func serpFetch(q, key string) ([]searchItem, int, string, error) {
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("request error")
 	}
-	body, status, err := wsDoRequest(req, 30*time.Second)
+	body, status, err := wsDoRequest(ctx, req, serpTimeout)
 	if err != nil || status != http.StatusOK {
 		return nil, status, strings.ToLower(string(body)), err
 	}
@@ -253,7 +262,7 @@ func serpIsExhausted(status int, body string) bool {
 }
 
 // 成功返回 (结果, 来源说明)；失败返回 (nil, 失败原因)
-func wsRunProvider(p *wsPaid, q string) ([]searchItem, string) {
+func wsRunProvider(ctx context.Context, p *wsPaid, q string) ([]searchItem, string) {
 	key := strings.TrimSpace(os.Getenv(p.envKey))
 	if key == "" {
 		return nil, p.name + " not configured"
@@ -275,11 +284,18 @@ func wsRunProvider(p *wsPaid, q string) ([]searchItem, string) {
 	var body string
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
-		items, status, body, err = p.fetch(q, key)
-		if err == nil {
+		items, status, body, err = p.fetch(ctx, q, key)
+		if err == nil || ctx.Err() != nil {
 			break
 		}
-		time.Sleep(time.Second)
+		// 超时就不再重试同一个接口，直接回退到下一个
+		if ue, ok := err.(interface{ Timeout() bool }); ok && ue.Timeout() {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
 	}
 	if err != nil {
 		return nil, fmt.Sprintf("%s request failed: %v", p.name, err)
@@ -303,7 +319,7 @@ func wsRunProvider(p *wsPaid, q string) ([]searchItem, string) {
 }
 
 // 返回 (结果, 错误, 是否值得换地址重试)
-func searxOnce(base, q string) ([]searchItem, error, bool) {
+func searxOnce(ctx context.Context, base, q string) ([]searchItem, error, bool) {
 	u := base + "?" + url.Values{"q": {q}, "format": {"json"}}.Encode()
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
@@ -313,7 +329,7 @@ func searxOnce(base, q string) ([]searchItem, error, bool) {
 	req.Header.Set("User-Agent", "SSD-AI-WebSearch/1.0")
 	req.Header.Set("X-Real-IP", "127.0.0.1")
 
-	body, status, err := wsDoRequest(req, 20*time.Second)
+	body, status, err := wsDoRequest(ctx, req, searxTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("web search request failed: %v", err), true
 	}
@@ -331,10 +347,13 @@ func searxOnce(base, q string) ([]searchItem, error, bool) {
 	return items, nil, false
 }
 
-func searxSearch(q string) ([]searchItem, error) {
+func searxSearch(ctx context.Context, q string) ([]searchItem, error) {
 	var lastErr error
 	for _, base := range []string{searxPrimary, searxFallback} {
-		items, err, retry := searxOnce(base, q)
+		if ctx.Err() != nil {
+			break
+		}
+		items, err, retry := searxOnce(ctx, base, q)
 		if err == nil {
 			return items, nil
 		}
@@ -370,7 +389,7 @@ func formatResults(query, provider string, items []searchItem) string {
 	return out.String()
 }
 
-func webSearchTool(args string) providers.ToolOutput {
+func webSearchTool(ctx context.Context, args string) providers.ToolOutput {
 	var params struct {
 		Query    string `json:"query"`
 		Category string `json:"category"`
@@ -395,11 +414,17 @@ func webSearchTool(args string) providers.ToolOutput {
 		return providers.ToolOutput{Content: formatResults(params.Query, provider, e.items)}
 	}
 
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, webSearchBudget)
+	defer cancel()
+
 	note := ""
 	if usePaid {
 		var reasons []string
 		for _, p := range wsPaidProviders {
-			items, info := wsRunProvider(p, params.Query)
+			items, info := wsRunProvider(ctx, p, params.Query)
 			if items != nil {
 				cachePut(key, p.name, items, ttl)
 				return providers.ToolOutput{Content: formatResults(params.Query, info, items)}
@@ -410,8 +435,11 @@ func webSearchTool(args string) providers.ToolOutput {
 		ttl = ttlFallback
 	}
 
-	items, err := searxSearch(params.Query)
+	items, err := searxSearch(ctx, params.Query)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return providers.ToolOutput{Content: fmt.Sprintf("web search timed out after %ds for: %s (try a shorter or different query, or answer without it)", int(webSearchBudget.Seconds()), params.Query)}
+		}
 		return providers.ToolOutput{Content: err.Error()}
 	}
 	if len(items) == 0 {

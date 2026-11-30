@@ -142,7 +142,7 @@ func ExecuteMCPTool(ctx context.Context, toolCall providers.ToolCall, user, conv
 		case "browser_sandbox":
 			return browserSandboxTool(ctx, toolCall.ID, toolCall.Args, user)
 		case "web_search":
-			return webSearchTool(toolCall.Args)
+			return webSearchTool(ctx, toolCall.Args)
 		}
 	}
 

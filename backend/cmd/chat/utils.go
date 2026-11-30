@@ -310,6 +310,9 @@ func enterAgentLoop(
 		output providers.ToolOutput
 	}
 	executed := make([]executedTool, len(calls))
+	// Tools can take a while (web search, finance data); keep the SSE
+	// connection alive meanwhile so proxies don't drop it.
+	stopHB := providers.StartStreamHeartbeat(sc)
 	var wg sync.WaitGroup
 	for i, toolCall := range calls {
 		log.Info("Agent loop tool call",
@@ -333,6 +336,7 @@ func enterAgentLoop(
 		}(i, toolCall)
 	}
 	wg.Wait()
+	stopHB()
 
 	if providers.IsGenerationCancelled(responseMessage.ID) {
 		log.Debug("Generation cancelled during tool execution")

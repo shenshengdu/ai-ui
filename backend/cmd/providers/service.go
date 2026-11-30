@@ -601,6 +601,10 @@ func estimatePromptText(messages []SimpleMessage) string {
 	return b.String()
 }
 
+// StartStreamHeartbeat 供工具执行期间使用：同样定时发送空 reasoning 帧，
+// 让浏览器 / Vercel 转发 / nginx 知道连接还活着（Vercel 120 秒无数据就断开）。
+func StartStreamHeartbeat(sc utils.StreamClient) func() { return startStreamHeartbeat(sc) }
+
 // startStreamHeartbeat 在等待模型第一块数据期间，定时向页面发送空的 reasoning 帧作为心跳。
 // 返回的 stop 可重复调用；调用返回时心跳协程已退出，之后可安全写入同一个响应。
 func startStreamHeartbeat(sc utils.StreamClient) func() {
