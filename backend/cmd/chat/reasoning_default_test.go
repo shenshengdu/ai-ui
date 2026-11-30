@@ -64,3 +64,16 @@ func TestLooksStockRelated(t *testing.T) {
 		}
 	}
 }
+
+func TestIsFreeModel(t *testing.T) {
+	for _, m := range []string{"openrouter-ae88/free-auto", "or/meta-llama/llama-3.3-70b-instruct:free", "x/free-gemini"} {
+		if !isFreeModel(m) {
+			t.Errorf("should be free: %q", m)
+		}
+	}
+	for _, m := range []string{"p/deepseek-v4-flash", "p/gpt-6-luna", "openai/gpt-5", "x/freedom-7b"} {
+		if isFreeModel(m) {
+			t.Errorf("should not be free: %q", m)
+		}
+	}
+}

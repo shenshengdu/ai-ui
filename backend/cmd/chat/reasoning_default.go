@@ -44,6 +44,15 @@ func reasoningAfterTools(p providers.RequestParams) providers.RequestParams {
 	return p
 }
 
+// isFreeModel：free-auto，或 OpenRouter 风格的 xxx:free / 名字以 free- 开头的模型
+func isFreeModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(m, "/"); i >= 0 {
+		m = m[i+1:]
+	}
+	return m == "free-auto" || strings.HasSuffix(m, ":free") || strings.HasPrefix(m, "free-")
+}
+
 // model 形如 "provider/free-auto"
 func isFreeAutoModel(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))

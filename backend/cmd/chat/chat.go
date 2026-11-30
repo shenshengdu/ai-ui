@@ -48,6 +48,11 @@ func chatStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+	// K 线页聊天（金融助手）不能用免费模型
+	if isPageChat(req.PageContext) && isFreeModel(req.Model) {
+		http.Error(w, "K 线页聊天不能使用免费模型，请选择 DeepSeek V4 Flash 或 Luna", http.StatusBadRequest)
+		return
+	}
 
 	// Find or create conversation
 	convID := req.ConversationID
