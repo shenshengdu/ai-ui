@@ -398,7 +398,7 @@ func enterAgentLoop(
 		})
 	}
 
-	providerParams = applyToolBudget(providerParams)
+	providerParams = reasoningAfterTools(applyToolBudget(providerParams))
 	completion, err := provider.SendChatCompletionStreamRequest(providerParams, sc)
 	if err != nil {
 		log.Error("Error streaming chat completion after tool call", "err", err)
