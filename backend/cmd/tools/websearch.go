@@ -20,14 +20,43 @@ import (
 
 // 搜索流程：缓存 → 美股相关依次走 Brave、SerpApi(Google)（失败/额度用完回退）→ SearXNG（经 nginx 缓存，失败直连）
 
+// SearXNG 地址可用环境变量覆盖（写在 systemd 的 override.conf 里）：
+//
+//	SEARXNG_URL           主地址，默认 nginx 缓存 http://127.0.0.1:8891/search
+//	SEARXNG_FALLBACK_URL  主地址失败时直连，默认 http://127.0.0.1:8888/search
+//
+// 填 http://host:port 或 http://host:port/search 都行。
 const (
-	searxPrimary  = "http://127.0.0.1:8891/search" // nginx 缓存
-	searxFallback = "http://127.0.0.1:8888/search" // 直连 SearXNG
-	ttlStock      = 2 * time.Hour
-	ttlGeneral    = 3 * time.Hour
-	ttlFallback   = 30 * time.Minute
-	paidSkip      = 12 * time.Hour
-	maxResults    = 8
+	defaultSearxPrimary  = "http://127.0.0.1:8891/search" // nginx 缓存
+	defaultSearxFallback = "http://127.0.0.1:8888/search" // 直连 SearXNG
+)
+
+func searxURL(env, def string) string {
+	v := strings.TrimRight(strings.TrimSpace(os.Getenv(env)), "/")
+	if v == "" {
+		return def
+	}
+	if !strings.HasSuffix(v, "/search") {
+		v += "/search"
+	}
+	return v
+}
+
+func searxBases() []string {
+	primary := searxURL("SEARXNG_URL", defaultSearxPrimary)
+	fallback := searxURL("SEARXNG_FALLBACK_URL", defaultSearxFallback)
+	if fallback == primary {
+		return []string{primary}
+	}
+	return []string{primary, fallback}
+}
+
+const (
+	ttlStock    = 2 * time.Hour
+	ttlGeneral  = 3 * time.Hour
+	ttlFallback = 30 * time.Minute
+	paidSkip    = 12 * time.Hour
+	maxResults  = 8
 
 	// 一次 web_search 的总时限（含付费接口回退和 SearXNG 两个地址）。
 	// 之前最坏要 ~140 秒，会超过 Vercel 转发的 120 秒空闲上限。
@@ -349,7 +378,7 @@ func searxOnce(ctx context.Context, base, q string) ([]searchItem, error, bool) 
 
 func searxSearch(ctx context.Context, q string) ([]searchItem, error) {
 	var lastErr error
-	for _, base := range []string{searxPrimary, searxFallback} {
+	for _, base := range searxBases() {
 		if ctx.Err() != nil {
 			break
 		}
