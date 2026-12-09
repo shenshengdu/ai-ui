@@ -275,8 +275,17 @@ func fmtNum(v float64) string {
 
 // containsAmount reports whether text has num as a standalone number directly
 // followed by unit (e.g. "302.969 billion"); commas must already be removed.
+// Trailing zeros are accepted ("90.260 billion" for 90.26), and so is the first
+// number of a range ("US$130–145 billion", "1,300～1,450億").
 func containsAmount(text, num, unit string) bool {
-	re := regexp.MustCompile(`(?i)(^|[^\d.])` + regexp.QuoteMeta(num) + `\s*` + unit)
+	n := regexp.QuoteMeta(num)
+	if strings.Contains(num, ".") {
+		n += `0*`
+	} else {
+		n += `(?:\.0+)?`
+	}
+	rng := `(?:\s*(?:–|—|-|~|～|〜|to)\s*(?:US\$|\$)?\d[\d.]*)?`
+	re := regexp.MustCompile(`(?i)(^|[^\d.])` + n + rng + `\s*` + unit)
 	return re.MatchString(text)
 }
 
@@ -298,7 +307,7 @@ func checkUnits(lang, zh, tr string) []string {
 		}
 		switch lang {
 		case "ja":
-			if !strings.Contains(plain, raw+"億") {
+			if !containsAmount(plain, fmtNum(v), "億") {
 				bad = append(bad, fmt.Sprintf("%s亿 应写作 %s億", m[1], m[1]))
 			}
 		default:
@@ -339,8 +348,27 @@ func cleanReportBody(body string) string {
 	lines := strings.Split(body, "\n")
 	out := make([]string, 0, len(lines))
 	seenH2 := false
+	inQuality := false
 	for _, ln := range lines {
 		t := strings.TrimSpace(ln)
+		// drop the platform's internal "数据质量校验说明" block (heading line + its "- " items)
+		if isQualityHeading(t) {
+			inQuality = true
+			continue
+		}
+		if inQuality {
+			if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || (len(out) > 0 && t != "" && strings.HasPrefix(ln, "  ")) {
+				continue
+			}
+			inQuality = false
+		}
+		// the page already shows this disclaimer under the article
+		if q := strings.TrimSpace(strings.TrimPrefix(t, ">")); strings.HasPrefix(t, ">") &&
+			(strings.HasPrefix(q, "决策参考是对当前多维状态的归纳") || strings.HasPrefix(q, "決策參考是對當前多維狀態的歸納") ||
+				strings.HasPrefix(q, "The decision reference summarizes") || strings.HasPrefix(q, "Decision reference summarizes") ||
+				strings.HasPrefix(q, "判断参考は現在の")) {
+			continue
+		}
 		if !seenH2 {
 			if strings.HasPrefix(t, "## ") {
 				seenH2 = true
@@ -365,10 +393,26 @@ func cleanReportBody(body string) string {
 		}
 		break
 	}
-	for i := range out {
-		out[i] = fixCJKBold(out[i])
+	final := make([]string, 0, len(out))
+	for _, ln := range out {
+		if strings.TrimSpace(ln) == "" && len(final) > 0 && strings.TrimSpace(final[len(final)-1]) == "" {
+			continue // collapse blank lines left by removed blocks
+		}
+		final = append(final, fixCJKBold(ln))
 	}
-	return strings.TrimSpace(strings.Join(out, "\n")) + "\n"
+	return strings.TrimSpace(strings.Join(final, "\n")) + "\n"
+}
+
+// isQualityHeading matches the platform's internal data-quality note heading,
+// e.g. "数据质量校验说明：", "**数据质量校验说明**", "### 数据质量校验说明".
+func isQualityHeading(t string) bool {
+	t = strings.TrimSpace(strings.TrimLeft(t, "#*> "))
+	for _, p := range []string{"数据质量校验说明", "數據質量校驗說明", "Data quality validation notes", "Data quality notes", "データ品質チェックの説明", "データ品質検証"} {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // fixCJKBold moves trailing punctuation out of **bold** spans on one line:
