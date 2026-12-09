@@ -92,6 +92,9 @@ type RequestParams struct {
 	// MaxOutputTokens caps the response length when > 0 (OpenAI-compatible
 	// and Anthropic providers; ignored by the ChatGPT account bridge).
 	MaxOutputTokens int
+	// gatewaySlowRetry: this attempt retries a free-model gateway stream that
+	// was aborted as too slow; the gateway is told to skip that model.
+	gatewaySlowRetry bool
 }
 
 type ChatCompletionMessage struct {
@@ -307,11 +310,18 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 	utils.AddStreamHeaders(sc.Writer)
 
 	var idle *idleWatchdog
+	var slow *slowGuard
+	var streamOpts []option.RequestOption
 	if isGatewayBaseURL(provider.BaseURL) {
 		ctx, idle = newIdleWatchdog(ctx, streamIdleTimeout())
 		defer idle.Stop()
+		ctx, slow = newSlowGuard(ctx)
+		defer slow.Stop()
+		if params.gatewaySlowRetry {
+			streamOpts = append(streamOpts, option.WithJSONSet("free_rank_slow", true))
+		}
 	}
-	stream := client.Chat.Completions.NewStreaming(ctx, openAIparams)
+	stream := client.Chat.Completions.NewStreaming(ctx, openAIparams, streamOpts...)
 	stopHB := startStreamHeartbeat(sc)
 	defer stopHB()
 	acc := openai.ChatCompletionAccumulator{}
@@ -333,6 +343,7 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 		if len(chunk.Choices) > 0 {
 			// Capture Gemini thought_signature before the OpenAI accumulator discards it.
 			for _, deltaToolCall := range chunk.Choices[0].Delta.ToolCalls {
+				slow.Add(len(deltaToolCall.Function.Name) + len(deltaToolCall.Function.Arguments))
 				raw := deltaToolCall.RawJSON()
 				if raw == "" {
 					continue
@@ -371,6 +382,7 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 				reasoningDelta = reasoningContentDelta
 			}
 
+			slow.Add(len(reasoningDelta) + len(contentDelta))
 			if reasoningDelta != "" {
 				utils.SendStreamChunk(sc, utils.StreamChunk{
 					Payload: reasoningDelta,
@@ -411,6 +423,10 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 		}
 	}
 
+	if reason, ok := slow.Fired(); ok {
+		log.Info("Gateway stream too slow; aborting", "model", model, "reason", reason)
+		return nil, fmt.Errorf("%w（%s）", errGatewaySlow, reason)
+	}
 	if idle.Fired() {
 		log.Info("Gateway stream idle timeout", "model", model, "idle", streamIdleTimeout())
 		return nil, fmt.Errorf("503 stream idle timeout: no data from gateway for %s", streamIdleTimeout())

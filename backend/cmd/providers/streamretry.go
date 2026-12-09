@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -142,9 +143,14 @@ func (c *ClientImpl) sendWithErrorRetry(params RequestParams, sc utils.StreamCli
 		}
 		log.Info("Retrying stream on gateway after mid-stream failure",
 			"model", params.Model, "attempt", attempt, "err", err)
+		notice := "\n\n> ⚠️ 当前模型繁忙，已自动切换备用模型重新回答…\n\n"
+		if errors.Is(err, errGatewaySlow) {
+			params.gatewaySlowRetry = true
+			notice = "\n\n> ⚠️ 当前免费模型响应太慢，已自动切换备用模型重新回答…\n\n"
+		}
 		utils.SendStreamChunk(sc, utils.StreamChunk{
 			Type:    utils.CONTENT,
-			Payload: "\n\n> ⚠️ 当前模型繁忙，已自动切换备用模型重新回答…\n\n",
+			Payload: notice,
 		})
 		time.Sleep(time.Second)
 		msg, err = c.sendChatCompletionStreamOnce(params, sc)
