@@ -66,7 +66,7 @@ CGO_ENABLED=1 go build -o "$BIN" ./cmd
 green "编译完成"
 
 step "运行聊天模块测试"
-go test ./cmd/chat/ && go test ./cmd/providers/ -run Slow
+go test ./cmd/chat/ && go test ./cmd/providers/ -run 'Slow|Lite'
 
 step "重启服务"
 sudo systemctl restart "$SERVICE"

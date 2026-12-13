@@ -313,10 +313,20 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 	var slow *slowGuard
 	var streamOpts []option.RequestOption
 	if isGatewayBaseURL(provider.BaseURL) {
-		ctx, idle = newIdleWatchdog(ctx, streamIdleTimeout())
+		idleFor := streamIdleTimeout()
+		if IsLiteModel(params.Model) && idleFor < liteIdleTimeout {
+			idleFor = liteIdleTimeout // 本机 CPU 模型冷启动 + 读输入可能超过 2 分钟
+		}
+		ctx, idle = newIdleWatchdog(ctx, idleFor)
 		defer idle.Stop()
-		ctx, slow = newSlowGuard(ctx)
-		defer slow.Stop()
+		if !IsLiteModel(params.Model) {
+			ctx, slow = newSlowGuard(ctx)
+			defer slow.Stop()
+		}
+		if IsLiteModel(params.Model) {
+			// Ollama 的 Qwen3 即使带 /no_think 也会先思考；think=false 才真正关闭
+			streamOpts = append(streamOpts, option.WithJSONSet("think", false))
+		}
 		if params.gatewaySlowRetry {
 			streamOpts = append(streamOpts, option.WithJSONSet("free_rank_slow", true))
 		}
@@ -428,8 +438,8 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 		return nil, fmt.Errorf("%w（%s）", errGatewaySlow, reason)
 	}
 	if idle.Fired() {
-		log.Info("Gateway stream idle timeout", "model", model, "idle", streamIdleTimeout())
-		return nil, fmt.Errorf("503 stream idle timeout: no data from gateway for %s", streamIdleTimeout())
+		log.Info("Gateway stream idle timeout", "model", model)
+		return nil, fmt.Errorf("503 stream idle timeout: no data from gateway for too long")
 	}
 	duration := time.Since(start)
 	cancelled := isContextCanceled(ctx.Err()) || isContextCanceled(stream.Err())

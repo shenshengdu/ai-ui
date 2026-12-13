@@ -44,6 +44,9 @@ func streamRetryAttempts() int {
 }
 
 func streamRetryEnabledFor(params RequestParams) bool {
+	if IsLiteModel(params.Model) {
+		return false // 本机小模型：重试只会更慢，不重试
+	}
 	providerID, _ := utils.ExtractProviderID(params.Model)
 	p, err := providers.GetByID(providerID, params.User)
 	if err != nil || p == nil {

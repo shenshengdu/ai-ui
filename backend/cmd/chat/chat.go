@@ -195,6 +195,7 @@ func chatStream(w http.ResponseWriter, r *http.Request) {
 		Context:         genCtx,
 		Tools:           toOpenAITools(toolsForPage(tools.GetAvailableTools(user), req.PageContext)),
 	}
+	providerParams = applyLiteModel(providerParams)
 
 	var calls []providers.ToolCall
 	var streamStats utils.StreamStats
@@ -369,6 +370,7 @@ func retryStream(w http.ResponseWriter, r *http.Request) {
 		Context:         genCtx,
 		Tools:           toOpenAITools(tools.GetAvailableTools(user)),
 	}
+	providerParams = applyLiteModel(providerParams)
 
 	var calls []providers.ToolCall
 	var streamStats utils.StreamStats
