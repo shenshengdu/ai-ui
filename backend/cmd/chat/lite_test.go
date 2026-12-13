@@ -5,7 +5,14 @@ import (
 	"testing"
 
 	"github.com/Bajahaw/ai-ui/cmd/providers"
+	"github.com/Bajahaw/ai-ui/cmd/tools"
 )
+
+var liteTestTools = []*tools.Tool{
+	{Name: "http_request", InputSchema: `{"type":"object"}`},
+	{Name: "web_search", InputSchema: `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`},
+	{Name: "finance_quote", InputSchema: `{"type":"object"}`},
+}
 
 func TestApplyLiteModel(t *testing.T) {
 	t.Setenv("LITE_MODELS", "qwen3-8b-ssd")
@@ -20,11 +27,14 @@ func TestApplyLiteModel(t *testing.T) {
 		{Role: "assistant", Content: "a2", Reasoning: "think"},
 		{Role: "user", Content: "你好"},
 	}
-	p := applyLiteModel(providers.RequestParams{Model: "provider-1343/qwen3-8b-ssd", Messages: msgs, ReasoningEffort: "medium"})
-	if p.Tools != nil || p.ReasoningEffort != "none" {
-		t.Fatalf("tools/reasoning not stripped: %v %q", p.Tools, p.ReasoningEffort)
+	p := applyLiteModel(providers.RequestParams{Model: "provider-1343/qwen3-8b-ssd", Messages: msgs, ReasoningEffort: "medium"}, liteTestTools)
+	if len(p.Tools) != 1 || p.ReasoningEffort != "none" {
+		t.Fatalf("want only web_search and no reasoning: %d tools, %q", len(p.Tools), p.ReasoningEffort)
 	}
-	if p.Messages[0].Role != "system" || len(p.Messages[0].Content) > 300 || !strings.Contains(p.Messages[0].Content, "/no_think") {
+	if !strings.Contains(p.Messages[0].Content, "web_search") {
+		t.Fatal("search hint missing from system prompt")
+	}
+	if p.Messages[0].Role != "system" || len(p.Messages[0].Content) > 600 || !strings.Contains(p.Messages[0].Content, "/no_think") {
 		t.Fatalf("bad system prompt: %q", p.Messages[0].Content)
 	}
 	var got []string
@@ -39,8 +49,34 @@ func TestApplyLiteModel(t *testing.T) {
 		t.Fatalf("history = %v", got)
 	}
 
-	other := applyLiteModel(providers.RequestParams{Model: "provider-bfcc/free-auto", Messages: msgs})
+	other := applyLiteModel(providers.RequestParams{Model: "provider-bfcc/free-auto", Messages: msgs}, liteTestTools)
 	if len(other.Messages) != len(msgs) {
+		t.Fatal("non-lite model must be untouched")
+	}
+
+	t.Setenv("LITE_TOOLS", "")
+	if p := applyLiteModel(providers.RequestParams{Model: "qwen3-8b-ssd", Messages: msgs}, liteTestTools); p.Tools != nil {
+		t.Fatal("empty LITE_TOOLS must mean no tools")
+	}
+}
+
+func TestLiteTrimToolOutputs(t *testing.T) {
+	t.Setenv("LITE_MODELS", "qwen3-8b-ssd")
+	t.Setenv("LITE_TOOL_OUTPUT_CHARS", "10")
+	long := strings.Repeat("搜", 50)
+	msgs := []providers.SimpleMessage{
+		{Role: "user", Content: "天气"},
+		{Role: "tool", ToolCall: providers.ToolCall{Name: "web_search", Output: long}},
+	}
+	p := liteTrimToolOutputs(providers.RequestParams{Model: "provider-1343/qwen3-8b-ssd", Messages: msgs})
+	if got := []rune(p.Messages[1].ToolCall.Output); len(got) > 30 || !strings.HasPrefix(string(got), strings.Repeat("搜", 10)) {
+		t.Fatalf("not trimmed: %q", string(got))
+	}
+	if msgs[1].ToolCall.Output != long {
+		t.Fatal("original messages must not be modified")
+	}
+	q := liteTrimToolOutputs(providers.RequestParams{Model: "provider-bfcc/free-auto", Messages: msgs})
+	if q.Messages[1].ToolCall.Output != long {
 		t.Fatal("non-lite model must be untouched")
 	}
 }

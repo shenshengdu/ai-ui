@@ -401,7 +401,8 @@ func enterAgentLoop(
 	}
 
 	providerParams = reasoningAfterTools(applyToolBudget(providerParams))
-	completion, err := provider.SendChatCompletionStreamRequest(providerParams, sc)
+	// 轻量模型：只截短这一次请求里的工具结果（副本），providerParams 保留完整结果
+	completion, err := provider.SendChatCompletionStreamRequest(liteTrimToolOutputs(providerParams), sc)
 	if err != nil {
 		log.Error("Error streaming chat completion after tool call", "err", err)
 		utils.SendStreamChunk(sc, utils.StreamChunk{
