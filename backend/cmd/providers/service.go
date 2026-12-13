@@ -342,13 +342,19 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 	contentChunkCount := 0
 	contentByteCount := 0
 	lastContentDeltas := make([]string, 0, 8)
+	// 自己再拼一份正文/推理：有的网关（LiteLLM→Ollama）每个分片的 id 不同，
+	// openai 的累加器会拒收后续分片，只留下开头几个字。
+	var contentSB, reasoningSB strings.Builder
+	accRejected := 0
 	start := time.Now()
 
 	for stream.Next() {
 		idle.Touch()
 		stopHB()
 		chunk := stream.Current()
-		acc.AddChunk(chunk)
+		if !acc.AddChunk(chunk) {
+			accRejected++
+		}
 
 		if len(chunk.Choices) > 0 {
 			// Capture Gemini thought_signature before the OpenAI accumulator discards it.
@@ -393,6 +399,8 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 			}
 
 			slow.Add(len(reasoningDelta) + len(contentDelta))
+			reasoningSB.WriteString(reasoningDelta)
+			contentSB.WriteString(contentDelta)
 			if reasoningDelta != "" {
 				utils.SendStreamChunk(sc, utils.StreamChunk{
 					Payload: reasoningDelta,
@@ -495,6 +503,16 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 		}
 	}
 
+	if !(len(acc.Choices) > 0) && contentSB.Len() > 0 && !cancelled {
+		// 累加器一个分片都没收下，但正文确实流过来了
+		log.Info("Accumulator empty; using streamed deltas", "model", model, "rejected", accRejected)
+		return &ChatCompletionMessage{
+			Content:   contentSB.String(),
+			Reasoning: reasoningSB.String(),
+			ToolCalls: []ToolCall{},
+			Stats:     utils.StreamStats{},
+		}, nil
+	}
 	if !(len(acc.Choices) > 0) {
 		log.Debug("Stream completed with no choices")
 		// If cancelled by user, return empty content instead of error
@@ -522,6 +540,13 @@ func (c *ClientImpl) sendChatCompletionStreamOnce(params RequestParams, sc utils
 	}
 
 	content := acc.Choices[0].Message.Content
+	if contentSB.Len() > len(content) {
+		log.Info("Accumulator lost content; using streamed deltas", "model", model, "acc", len(content), "streamed", contentSB.Len(), "rejected", accRejected)
+		content = contentSB.String()
+	}
+	if reasoningSB.Len() > len(reasoning) {
+		reasoning = reasoningSB.String()
+	}
 	log.Info("Content stream diagnostics",
 		"chunks", contentChunkCount,
 		"deltaBytes", contentByteCount,
