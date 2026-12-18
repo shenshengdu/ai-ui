@@ -62,6 +62,14 @@ func liteTools(available []*tools.Tool) []*tools.Tool {
 	return out
 }
 
+// liteTimeNote：小模型不会自己换算时区，直接给出北京、东京和 UTC 时间。
+func liteTimeNote(now time.Time) string {
+	f := "2006-01-02 15:04"
+	return "(Current time: Beijing " + now.In(time.FixedZone("UTC+8", 8*3600)).Format(f) + " UTC+8 / Tokyo " +
+		now.In(time.FixedZone("UTC+9", 9*3600)).Format(f) + " UTC+9 / UTC " + now.UTC().Format(f) +
+		". Use this for any question about the current time or date.)"
+}
+
 // applyLiteModel 只处理轻量模型；available 是用户当前启用的工具。
 func applyLiteModel(p providers.RequestParams, available []*tools.Tool) providers.RequestParams {
 	if !providers.IsLiteModel(p.Model) {
@@ -82,6 +90,11 @@ func applyLiteModel(p providers.RequestParams, available []*tools.Tool) provider
 	}
 	for len(hist) > 0 && hist[0].Role != "user" {
 		hist = hist[1:]
+	}
+	// 当前时间加在最后一条用户消息末尾（只改发给模型的副本），而不是系统提示里：
+	// 系统提示和历史保持不变，Ollama 才能复用已读过的前缀，CPU 上不用每次重读。
+	if n := len(hist); n > 0 && hist[n-1].Role == "user" {
+		hist[n-1].Content += "\n\n" + liteTimeNote(time.Now())
 	}
 	lt := liteTools(available)
 	sys := "Current date: " + time.Now().Format("2006-01-02") + "\n" + liteSystemPrompt

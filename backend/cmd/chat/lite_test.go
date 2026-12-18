@@ -3,6 +3,7 @@ package chat
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bajahaw/ai-ui/cmd/providers"
 	"github.com/Bajahaw/ai-ui/cmd/tools"
@@ -44,9 +45,12 @@ func TestApplyLiteModel(t *testing.T) {
 			t.Fatal("reasoning kept")
 		}
 	}
-	// 最近 3 条纯文本是 q2, a2, 你好
-	if strings.Join(got, ",") != "user:q2,assistant:a2,user:你好" {
-		t.Fatalf("history = %v", got)
+	// 最近 3 条纯文本是 q2, a2, 你好；最后一条用户消息末尾带当前时间
+	if len(got) != 3 || got[0] != "user:q2" || got[1] != "assistant:a2" || !strings.HasPrefix(got[2], "user:你好\n\n(Current time: Beijing ") {
+		t.Fatalf("history = %q", got)
+	}
+	if msgs[len(msgs)-1].Content != "你好" {
+		t.Fatal("original user message must not be modified")
 	}
 
 	other := applyLiteModel(providers.RequestParams{Model: "provider-bfcc/free-auto", Messages: msgs}, liteTestTools)
@@ -78,5 +82,15 @@ func TestLiteTrimToolOutputs(t *testing.T) {
 	q := liteTrimToolOutputs(providers.RequestParams{Model: "provider-bfcc/free-auto", Messages: msgs})
 	if q.Messages[1].ToolCall.Output != long {
 		t.Fatal("non-lite model must be untouched")
+	}
+}
+
+func TestLiteTimeNote(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 49, 0, 0, time.UTC)
+	got := liteTimeNote(now)
+	for _, want := range []string{"Beijing 2026-12-18 16:49", "Tokyo 2026-12-18 17:49", "UTC 2026-12-18 08:49"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q missing %q", got, want)
+		}
 	}
 }
