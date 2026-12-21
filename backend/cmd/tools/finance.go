@@ -85,7 +85,7 @@ func financeBaseTools() []*Tool {
 		{
 			ID:          uuid.New().String(),
 			Name:        "finance_decision",
-			Description: "获取个股“决策参考”的结构化结果：由平台用确定性规则，基于基本面/技术面/估值/大盘四个量化模型的原始状态，算出四维打分（10.1）、基础档位（10.2）、6 类风险信号及触发证据（10.3）、最终档位，并预先生成第一节核心结论、10.1–10.3 和第七节四维方向的文字（render）。做综合研究（类型 E）时，在 finance_stock / finance_technical / finance_valuation / finance_market 之后最后调用一次。报告里的最终档位、风险信号数量、核心结论、交叉验证必须原样引用这份结果，不得自行重算或改写档位和数字；第 6 类“已证实的重大负面新闻”不自动触发，需你按 SOP 判断，触发时改用 tier_if_news_signal。大盘基准自动选择：纳斯达克100成分股用 nasdaq100，其余用 sp500；港股自动用恒生指数、A 股自动用沪深300（market 参数只对美股有效，港A股不要传），港A股的大盘分析已包含在返回的 market 里，不要再调用 finance_market。errors 非空表示某模型取数失败，该维度已按缺失处理，必须在数据说明里写明。",
+			Description: "获取个股“决策参考”的结构化结果：由平台用确定性规则，基于基本面/技术面/估值/大盘四个量化模型的原始状态，算出四维打分（10.1）、基础档位（10.2）、6 类风险信号及触发证据（10.3）、最终档位，并预先生成第一节核心结论、10.1–10.3 和第七节四维方向的文字（render）。做综合研究（类型 E）时，在 finance_stock / finance_technical / finance_valuation / finance_market 之后最后调用一次。报告里的最终档位、风险信号数量、核心结论、交叉验证必须原样引用这份结果，不得自行重算或改写档位和数字；第 6 类“已证实的重大负面新闻”不自动触发，需你按 SOP 判断，触发时改用 tier_if_news_signal。大盘基准自动选择：纳斯达克100成分股用 nasdaq100，其余用 sp500；港股自动用恒生指数、A 股自动用沪深300（market 参数只对美股有效，港A股不要传），港A股的大盘分析（Composite、趋势、动量、波动、广度、成交量）在返回的 market_analysis 里，不要再调用 finance_market。errors 非空表示某模型取数失败，该维度已按缺失处理，必须在数据说明里写明。",
 			InputSchema: `{"type":"object","properties":{"symbol":{"type":"string","description":"股票代码。美股如 AAPL、NVDA；A 股用 6 位代码加交易所，如 600519.SH、000001.SZ；港股如 0700.HK。"},"market":{"type":"string","enum":["sp500","nasdaq100"],"description":"可选：只对美股有效，强制指定大盘基准；不传则自动选择。港股、A 股不要传。"}},"required":["symbol"],"additionalProperties":false}`,
 			IsEnabled:   true,
 		},
