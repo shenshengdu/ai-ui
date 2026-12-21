@@ -48,15 +48,15 @@ func publishBuiltInTools() []*Tool {
 			"en / ja 可省略，省略时由服务器翻译；如果提供，必须是 zh 的忠实翻译，所有数字、日期、代码、表格保持不变。" +
 			"summary 是首页卡片上的 2–3 句摘要，不含买卖建议。",
 		InputSchema: `{"type":"object","properties":{` +
-			`"ticker":{"type":"string","description":"股票代码，如 NVDA；大盘观察用 SPX 或 NDX"},` +
-			`"company":{"type":"string","description":"公司英文全称，如 NVIDIA Corporation"},` +
-			`"exchange":{"type":"string","description":"交易所，如 NASDAQ、NYSE"},` +
+			`"ticker":{"type":"string","description":"股票代码：美股如 NVDA；港股写成 4 位数字加 .HK，如 0700.HK、9988.HK；A 股写成 6 位数字加交易所，如 600519.SH、000001.SZ；大盘观察用 SPX 或 NDX"},` +
+			`"company":{"type":"string","description":"公司全称：美股用英文全称，如 NVIDIA Corporation；港股、A 股用中文全称或常用名，如 腾讯控股、贵州茅台"},` +
+			`"exchange":{"type":"string","description":"交易所：NASDAQ、NYSE；港股 HKEX；A 股 SSE（上交所）、SZSE（深交所）、BSE（北交所）"},` +
 			`"report_type":{"type":"string","enum":["comprehensive","valuation","technical","market","news"]},` +
 			`"data_date":{"type":"string","description":"数据日期 YYYY-MM-DD：取行情数据的交易日（如参考价日期），不要用估值计算日或今天的日期"},` +
 			`"tier":{"type":"string","enum":["","positive","mod_positive","neutral","mod_cautious","cautious"],"description":"决策参考档位，仅综合研究填写"},` +
 			`"score_sum":{"type":"integer"},` +
 			`"scores":{"type":"object","properties":{"fundamental":{"type":["integer","null"]},"technical":{"type":["integer","null"]},"valuation":{"type":["integer","null"]},"market":{"type":["integer","null"]}},"description":"四维分值 1/0/-1，缺失为 null"},` +
-			`"aliases_search":{"type":"array","items":{"type":"string"},"description":"搜索别名，如 [\"英伟达\",\"NVIDIA\",\"エヌビディア\"]"},` +
+			`"aliases_search":{"type":"array","items":{"type":"string"},"description":"搜索别名，如 [\"英伟达\",\"NVIDIA\",\"エヌビディア\"]；港股、A 股加上英文名和不带后缀的代码，如 [\"腾讯\",\"Tencent\",\"00700\"]"},` +
 			`"zh":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"body":{"type":"string"}},"required":["title","summary","body"]},` +
 			`"en":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"body":{"type":"string"}}},` +
 			`"ja":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"body":{"type":"string"}}}` +
